@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>聚合支付对账平台</title>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+        font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+        background: #f4f6fa; color: #1f2937; font-size: 14px;
+    }
+    .header {
+        background: #fff; padding: 18px 32px; border-bottom: 1px solid #e5e7eb;
+        display: flex; align-items: center; justify-content: space-between;
+    }
+    .header h1 { font-size: 18px; font-weight: 600; }
+    .header h1 span { color: #2563eb; }
+    .header .sub { color: #9ca3af; font-size: 13px; }
+    .wrap { max-width: 1280px; margin: 0 auto; padding: 24px 32px 60px; }
+    .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px; }
+    .card {
+        background: #fff; border-radius: 10px; padding: 18px 20px;
+        border: 1px solid #eef1f6;
+    }
+    .card .label { color: #6b7280; font-size: 13px; margin-bottom: 8px; }
+    .card .value { font-size: 26px; font-weight: 600; letter-spacing: -0.5px; }
+    .card .value.blue { color: #2563eb; }
+    .card .value.orange { color: #d97706; }
+    .card .value.green { color: #059669; }
+    .panel { background: #fff; border-radius: 10px; border: 1px solid #eef1f6; overflow: hidden; }
+    .tabs { display: flex; gap: 4px; padding: 12px 16px 0; border-bottom: 1px solid #eef1f6; }
+    .tab {
+        padding: 10px 16px; cursor: pointer; border-radius: 8px 8px 0 0;
+        color: #6b7280; font-size: 14px;
+    }
+    .tab.active { color: #2563eb; background: #eff6ff; font-weight: 600; }
+    .toolbar { padding: 14px 16px; display: flex; gap: 10px; align-items: center; }
+    table { width: 100%; border-collapse: collapse; }
+    th {
+        text-align: left; font-weight: 500; color: #6b7280; font-size: 13px;
+        padding: 10px 16px; background: #fafbfd; border-bottom: 1px solid #eef1f6;
+    }
+    td { padding: 12px 16px; border-bottom: 1px solid #f5f6fa; }
+    tr:hover td { background: #fafbff; }
+    .mono { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: #374151; }
+    .badge {
+        display: inline-block; padding: 2px 9px; border-radius: 20px;
+        font-size: 12px; font-weight: 500;
+    }
+    .badge.INIT { background: #f3f4f6; color: #4b5563; }
+    .badge.PAYING { background: #fef3c7; color: #b45309; }
+    .badge.SUCCESS { background: #d1fae5; color: #047857; }
+    .badge.FAILED { background: #fee2e2; color: #b91c1c; }
+    .badge.CLOSED { background: #e5e7eb; color: #6b7280; }
+    .badge.CHANNEL_ONLY { background: #fee2e2; color: #b91c1c; }
+    .badge.LOCAL_ONLY { background: #fef3c7; color: #b45309; }
+    .badge.AMOUNT_MISMATCH { background: #ede9fe; color: #6d28d9; }
+    .badge.pending { background: #fef3c7; color: #b45309; }
+    .badge.handled { background: #d1fae5; color: #047857; }
+    button {
+        font-family: inherit; font-size: 13px; padding: 6px 12px; border-radius: 6px;
+        border: 1px solid #d1d5db; background: #fff; cursor: pointer; color: #374151;
+    }
+    button:hover { border-color: #2563eb; color: #2563eb; }
+    button.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+    button.primary:hover { background: #1d4ed8; color: #fff; }
+    button.link { border: none; padding: 4px 6px; color: #2563eb; background: transparent; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    .empty { padding: 48px; text-align: center; color: #9ca3af; }
+    .batch-row.active td { background: #eff6ff; }
+    .toast {
+        position: fixed; top: 24px; right: 24px; padding: 12px 18px; border-radius: 8px;
+        background: #111827; color: #fff; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.16);
+        z-index: 99;
+    }
+    .toast.error { background: #b91c1c; }
+    .muted { color: #9ca3af; }
+    .right { text-align: right; }
+</style>
+</head>
+<body>
+<div id="app">
+    <div class="header">
+        <h1>聚合支付<span>对账平台</span></h1>
+        <div class="sub">支付 · 记账 · 对账 · 差错处理</div>
+    </div>
+
+    <div class="wrap">
+        <div class="cards">
+            <div class="card">
+                <div class="label">今日成功笔数</div>
+                <div class="value green">{{ stats.todaySuccessCount || 0 }}</div>
+            </div>
+            <div class="card">
+                <div class="label">今日成功金额（元）</div>
+                <div class="value blue">{{ yuan(stats.todaySuccessAmount) }}</div>
+            </div>
+            <div class="card">
+                <div class="label">待处理差异</div>
+                <div class="value orange">{{ stats.pendingDiffCount || 0 }}</div>
+            </div>
+            <div class="card">
+                <div class="label">待发送消息</div>
+                <div class="value">{{ stats.pendingMessageCount || 0 }}</div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="tabs">
+                <div class="tab" :class="{active: tab==='orders'}" @click="tab='orders'">支付单</div>
+                <div class="tab" :class="{active: tab==='recon'}" @click="switchRecon">对账与差错</div>
+                <div class="tab" :class="{active: tab==='messages'}" @click="switchMessages">消息</div>
+            </div>
+
+            <!-- 支付单 -->
+            <div v-if="tab==='orders'">
+                <div class="toolbar">
+                    <button @click="loadOrders">刷新</button>
+                    <span class="muted">最近 50 笔</span>
+                </div>
+                <table>
+                    <thead>
+                    <tr>
+                        <th>支付单号</th><th>业务单号</th><th class="right">金额（元）</th>
+                        <th>渠道</th><th>状态</th><th>创建时间</th><th>操作</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="o in orders" :key="o.payNo">
+                        <td class="mono">{{ o.payNo }}</td>
+                        <td class="mono">{{ o.bizOrderNo }}</td>
+                        <td class="right">{{ yuan(o.amount) }}</td>
+                        <td class="muted">{{ o.channel }}</td>
+                        <td><span class="badge" :class="o.status">{{ o.status }}</span></td>
+                        <td class="mono">{{ fmt(o.createTime) }}</td>
+                        <td>
+                            <button v-if="o.status==='INIT'" class="link" @click="payOrder(o)">发起支付</button>
+                            <button v-if="o.status==='PAYING' && o.channelTradeNo" class="link"
+                                    @click="mockPay(o)">模拟渠道支付</button>
+                        </td>
+                    </tr>
+                    <tr v-if="!orders.length"><td colspan="7" class="empty">暂无支付单</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 对账 -->
+            <div v-if="tab==='recon'">
+                <div class="toolbar">
+                    <button class="primary" @click="runRecon">立即对账</button>
+                    <button @click="loadBatches">刷新批次</button>
+                    <span class="muted">点击批次查看差异明细</span>
+                </div>
+                <table>
+                    <thead>
+                    <tr>
+                        <th>批次号</th><th>账单日期</th><th>渠道</th>
+                        <th class="right">渠道笔数</th><th class="right">匹配</th>
+                        <th class="right">差异</th><th>状态</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="b in batches" :key="b.batchNo" class="batch-row"
+                        :class="{active: currentBatch && currentBatch.batchNo===b.batchNo}"
+                        style="cursor:pointer" @click="selectBatch(b)">
+                        <td class="mono">{{ b.batchNo }}</td>
+                        <td>{{ b.billDate }}</td>
+                        <td class="muted">{{ b.channel }}</td>
+                        <td class="right">{{ b.totalCount }}</td>
+                        <td class="right">{{ b.matchedCount }}</td>
+                        <td class="right" :style="{color: b.diffCount>0 ? '#b45309' : ''}">{{ b.diffCount }}</td>
+                        <td><span class="badge SUCCESS">{{ b.status }}</span></td>
+                    </tr>
+                    <tr v-if="!batches.length"><td colspan="7" class="empty">还没有对账批次，点「立即对账」</td></tr>
+                    </tbody>
+                </table>
+
+                <template v-if="currentBatch">
+                    <div class="toolbar" style="border-top:1px solid #eef1f6">
+                        <strong>差异明细</strong>
+                        <span class="muted">{{ currentBatch.batchNo }}</span>
+                    </div>
+                    <table>
+                        <thead>
+                        <tr>
+                            <th>类型</th><th>本地支付单</th><th>渠道交易号</th>
+                            <th class="right">本地金额</th><th class="right">渠道金额</th>
+                            <th>状态</th><th>处理方式 / 备注</th><th>操作</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr v-for="d in diffs" :key="d.id">
+                            <td><span class="badge" :class="d.diffType">{{ d.diffType }}</span></td>
+                            <td class="mono">{{ d.payNo || '—' }}</td>
+                            <td class="mono">{{ d.channelTradeNo || '—' }}</td>
+                            <td class="right">{{ d.localAmount==null ? '—' : yuan(d.localAmount) }}</td>
+                            <td class="right">{{ d.channelAmount==null ? '—' : yuan(d.channelAmount) }}</td>
+                            <td>
+                                <span class="badge" :class="d.status===1 ? 'handled' : 'pending'">
+                                    {{ d.status===1 ? '已处理' : '待处理' }}
+                                </span>
+                            </td>
+                            <td class="muted">
+                                <span v-if="d.handleType" class="mono">{{ d.handleType }}</span>
+                                <div v-if="d.handleRemark" style="font-size:12px">{{ d.handleRemark }}</div>
+                                <span v-if="!d.handleType">—</span>
+                            </td>
+                            <td>
+                                <template v-if="d.status===0">
+                                    <button class="link" v-if="d.diffType==='CHANNEL_ONLY'"
+                                            @click="handleDiff(d,'SUPPLEMENT')">补单</button>
+                                    <button class="link" @click="handleDiff(d,'WRITE_OFF')">挂账</button>
+                                    <button class="link" @click="handleDiff(d,'IGNORE')">忽略</button>
+                                </template>
+                                <span v-else class="muted">—</span>
+                            </td>
+                        </tr>
+                        <tr v-if="!diffs.length"><td colspan="8" class="empty">该批次没有差异</td></tr>
+                        </tbody>
+                    </table>
+                </template>
+            </div>
+
+            <!-- 消息 -->
+            <div v-if="tab==='messages'">
+                <div class="toolbar">
+                    <button @click="loadMessages">刷新</button>
+                    <button @click="dispatchMessages">手动投递一轮</button>
+                </div>
+                <table>
+                    <thead>
+                    <tr>
+                        <th>消息号</th><th>业务单号</th><th>交换机 / 路由键</th>
+                        <th>状态</th><th class="right">重试次数</th><th>创建时间</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr v-for="m in messages" :key="m.msgNo">
+                        <td class="mono">{{ m.msgNo }}</td>
+                        <td class="mono">{{ m.bizNo }}</td>
+                        <td class="mono muted">{{ m.exchangeName }} / {{ m.routingKey }}</td>
+                        <td>
+                            <span class="badge" :class="m.status===1 ? 'handled' : 'pending'">
+                                {{ m.status===1 ? '已发送' : (m.status===2 ? '发送失败' : '待发送') }}
+                            </span>
+                        </td>
+                        <td class="right">{{ m.retryCount }}</td>
+                        <td class="mono">{{ fmt(m.createTime) }}</td>
+                    </tr>
+                    <tr v-if="!messages.length"><td colspan="6" class="empty">暂无消息</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" :class="{error: toastError}" v-if="toast">{{ toast }}</div>
+</div>
+
+<script>
+const { createApp } = Vue;
+
+createApp({
+    data() {
+        return {
+            tab: 'orders',
+            stats: {},
+            orders: [],
+            batches: [],
+            diffs: [],
+            currentBatch: null,
+            messages: [],
+            toast: '',
+            toastError: false,
+            timer: null
+        };
+    },
+    mounted() {
+        this.loadStats();
+        this.loadOrders();
+        this.timer = setInterval(this.loadStats, 5000);
+    },
+    unmounted() {
+        clearInterval(this.timer);
+    },
+    methods: {
+        async api(url, options) {
+            const res = await fetch(url, options);
+            const body = await res.json();
+            if (body.code !== 0) {
+                throw new Error(body.msg || ('请求失败：' + body.code));
+            }
+            return body.data;
+        },
+        tip(msg, isError) {
+            this.toast = msg;
+            this.toastError = !!isError;
+            setTimeout(() => { this.toast = ''; }, 2600);
+        },
+        yuan(fen) {
+            if (fen == null) return '—';
+            return (fen / 100).toFixed(2);
+        },
+        fmt(t) {
+            return t ? String(t).replace('T', ' ').substring(0, 19) : '—';
+        },
+        async loadStats() {
+            try { this.stats = await this.api('/api/stats'); } catch (e) { /* 忽略轮询错误 */ }
+        },
+        async loadOrders() {
+            try { this.orders = await this.api('/api/pay/orders'); } catch (e) { this.tip(e.message, true); }
+        },
+        async payOrder(o) {
+            try {
+                await this.api('/api/pay/orders/' + o.payNo + '/pay', { method: 'POST' });
+                this.tip('已发起支付');
+                this.loadOrders();
+            } catch (e) { this.tip(e.message, true); }
+        },
+        async mockPay(o) {
+            try {
+                await this.api('/mock-channel/trades/' + o.channelTradeNo + '/pay?simulate=NORMAL',
+                    { method: 'POST' });
+                this.tip('渠道已受理，回调处理中…');
+                setTimeout(this.loadOrders, 1200);
+            } catch (e) { this.tip(e.message, true); }
+        },
+        async switchRecon() {
+            this.tab = 'recon';
+            await this.loadBatches();
+        },
+        async loadBatches() {
+            try { this.batches = await this.api('/api/recon/batches'); } catch (e) { this.tip(e.message, true); }
+        },
+        async selectBatch(b) {
+            this.currentBatch = b;
+            try { this.diffs = await this.api('/api/recon/diffs?batchNo=' + b.batchNo); }
+            catch (e) { this.tip(e.message, true); }
+        },
+        async runRecon() {
+            try {
+                const b = await this.api('/api/recon/run?channel=MOCK_ALIPAY&force=true', { method: 'POST' });
+                this.tip('对账完成，差异 ' + b.diffCount + ' 笔');
+                await this.loadBatches();
+                await this.selectBatch(b);
+                this.loadStats();
+            } catch (e) { this.tip(e.message, true); }
+        },
+        async handleDiff(d, type) {
+            const label = { SUPPLEMENT: '补单', WRITE_OFF: '挂账', IGNORE: '忽略' }[type];
+            const remark = prompt('请输入「' + label + '」的处理备注：', label + '处理');
+            if (remark === null) return;
+            try {
+                await this.api('/api/recon/diffs/' + d.id + '/handle', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ handleType: type, remark: remark })
+                });
+                this.tip(label + '成功');
+                await this.selectBatch(this.currentBatch);
+                await this.loadBatches();
+                this.loadStats();
+            } catch (e) { this.tip(e.message, true); }
+        },
+        async switchMessages() {
+            this.tab = 'messages';
+            await this.loadMessages();
+        },
+        async loadMessages() {
+            try { this.messages = await this.api('/api/messages'); } catch (e) { this.tip(e.message, true); }
+        },
+        async dispatchMessages() {
+            try {
+                const n = await this.api('/api/messages/dispatch', { method: 'POST' });
+                this.tip('本轮投递 ' + n + ' 条');
+                await this.loadMessages();
+            } catch (e) { this.tip(e.message, true); }
+        }
+    }
+}).mount('#app');
+</script>
+</body>
+</html>

@@ -1,0 +1,277 @@
+### ============================================================
+### 说明：变量由上一个请求的响应自动写入（IDEA HTTP Client 脚本语法）
+### 顺序执行即可，不需要手动复制单号
+### ============================================================
+@baseUrl = http://localhost:8083
+
+### 差错处理用的差异 id（先看【处理-4】的返回，把待处理的 id 填在这里）
+@diffId = 10
+
+### 【场景A-1】创建支付单
+POST {{baseUrl}}/api/pay/orders
+Content-Type: application/json
+
+{
+  "appId": "APP_DEMO",
+  "bizOrderNo": "BIZ-A-001",
+  "amount": 10000,
+  "channel": "MOCK_ALIPAY"
+}
+
+> {%
+    client.global.set("payNo", response.body.data.payNo);
+%}
+
+### 【场景A-2】发起支付（INIT -> PAYING，返回渠道交易号与支付链接）
+POST {{baseUrl}}/api/pay/orders/{{payNo}}/pay
+
+> {%
+    client.global.set("channelTradeNo", response.body.data.channelTradeNo);
+%}
+
+### 【场景A-3】模拟用户在渠道完成支付（异步回调，NORMAL）
+POST {{baseUrl}}/mock-channel/trades/{{channelTradeNo}}/pay?simulate=NORMAL
+
+### 【场景A-4】等 1 秒后查询，状态应为 SUCCESS
+GET {{baseUrl}}/api/pay/orders/{{payNo}}
+
+### 【场景B-1】创建支付单（用于重复回调测试）
+POST {{baseUrl}}/api/pay/orders
+Content-Type: application/json
+
+{
+  "appId": "APP_DEMO",
+  "bizOrderNo": "BIZ-B-001",
+  "amount": 5000,
+  "channel": "MOCK_ALIPAY"
+}
+
+> {%
+    client.global.set("payNoB", response.body.data.payNo);
+%}
+
+### 【场景B-2】发起支付
+POST {{baseUrl}}/api/pay/orders/{{payNoB}}/pay
+
+> {%
+    client.global.set("tradeNoB", response.body.data.channelTradeNo);
+%}
+
+### 【场景B-3】模拟渠道重复回调（同一条通知发两次）
+POST {{baseUrl}}/mock-channel/trades/{{tradeNoB}}/pay?simulate=DUP
+
+### 【场景B-4】查询，应只有一次成功处理
+GET {{baseUrl}}/api/pay/orders/{{payNoB}}
+
+### 【场景C-1】创建支付单（用于金额篡改测试）
+POST {{baseUrl}}/api/pay/orders
+Content-Type: application/json
+
+{
+  "appId": "APP_DEMO",
+  "bizOrderNo": "BIZ-C-002",
+  "amount": 3000,
+  "channel": "MOCK_ALIPAY"
+}
+
+> {%
+    client.global.set("payNoC", response.body.data.payNo);
+%}
+
+### 【场景C-2】发起支付
+POST {{baseUrl}}/api/pay/orders/{{payNoC}}/pay
+
+> {%
+    client.global.set("tradeNoC", response.body.data.channelTradeNo);
+%}
+
+### 【场景C-3】模拟金额被篡改的回调（签名合法但金额不符）
+POST {{baseUrl}}/mock-channel/trades/{{tradeNoC}}/pay?simulate=AMOUNT_TAMPER
+
+### 【场景C-4】查询，应仍为 PAYING（回调被拒绝）
+GET {{baseUrl}}/api/pay/orders/{{payNoC}}
+
+### 【场景D-1】创建支付单（用于回调丢失测试）
+POST {{baseUrl}}/api/pay/orders
+Content-Type: application/json
+
+{
+  "appId": "APP_DEMO",
+  "bizOrderNo": "BIZ-D-002",
+  "amount": 8000,
+  "channel": "MOCK_ALIPAY"
+}
+
+> {%
+    client.global.set("payNoD", response.body.data.payNo);
+%}
+
+### 【场景D-2】发起支付
+POST {{baseUrl}}/api/pay/orders/{{payNoD}}/pay
+
+> {%
+    client.global.set("tradeNoD", response.body.data.channelTradeNo);
+%}
+
+### 【场景D-3】模拟回调丢失（渠道侧已成功，但没通知我们）
+POST {{baseUrl}}/mock-channel/trades/{{tradeNoD}}/pay?simulate=LOST
+
+### 【场景D-4】查询，应仍为 PAYING —— 下一步用「主动查单」补偿
+GET {{baseUrl}}/api/pay/orders/{{payNoD}}
+
+### ============================================================
+### 第 5 步：主动查单补偿
+### ============================================================
+
+### 【补偿-1】手动触发一次补偿，返回本轮修正的订单数
+POST {{baseUrl}}/api/pay/compensate/run
+
+### 【补偿-2】查询 C 单，补偿后应为 SUCCESS
+GET {{baseUrl}}/api/pay/orders/{{payNoC}}
+
+### 【补偿-3】查询 D 单，补偿后应为 SUCCESS（回调丢了但钱真付了）
+GET {{baseUrl}}/api/pay/orders/{{payNoD}}
+
+### ============================================================
+### 清理：关闭两张因「渠道数据在内存中丢失」而卡住的旧单
+### ============================================================
+
+### 【清理-1】关闭旧的 C 单
+POST {{baseUrl}}/api/pay/orders/P202611261952443221699/close
+
+### 【清理-2】关闭旧的 D 单
+POST {{baseUrl}}/api/pay/orders/P202611261952445661759/close
+
+### ============================================================
+### 第 6 步：复式记账
+### ============================================================
+
+### 【记账-1】创建一笔新支付单（记账功能上线后的单才会记账）
+POST {{baseUrl}}/api/pay/orders
+Content-Type: application/json
+
+{
+  "appId": "APP_DEMO",
+  "bizOrderNo": "BIZ-E-001",
+  "amount": 12800,
+  "channel": "MOCK_ALIPAY"
+}
+
+> {%
+    client.global.set("payNoE", response.body.data.payNo);
+%}
+
+### 【记账-2】发起支付
+POST {{baseUrl}}/api/pay/orders/{{payNoE}}/pay
+
+> {%
+    client.global.set("tradeNoE", response.body.data.channelTradeNo);
+%}
+
+### 【记账-3】模拟支付成功
+POST {{baseUrl}}/mock-channel/trades/{{tradeNoE}}/pay?simulate=NORMAL
+
+### 【记账-4】查询这笔支付的两条分录（应为一借一贷，金额相同）
+GET {{baseUrl}}/api/ledger/flows/{{payNoE}}
+
+### 【记账-5】查看所有账户余额
+GET {{baseUrl}}/api/ledger/accounts
+
+### 【记账-6】试算平衡（balanced 应为 true）
+GET {{baseUrl}}/api/ledger/check
+
+### ============================================================
+### 第 7 步：每日对账
+### ============================================================
+
+### 【对账-1】注入一条「渠道有、本地没有」的账单（制造 CHANNEL_ONLY 差异）
+POST {{baseUrl}}/mock-channel/bills/inject?amount=6666
+
+### 【对账-2】篡改记账-3 那笔的渠道金额（制造 AMOUNT_MISMATCH 差异）
+POST {{baseUrl}}/mock-channel/trades/{{tradeNoE}}/tamper?amount=9999
+
+### 【对账-3】执行对账（force=true 允许重复对账覆盖旧批次）
+POST {{baseUrl}}/api/recon/run?channel=MOCK_ALIPAY&force=true
+
+> {%
+    client.global.set("batchNo", response.body.data.batchNo);
+%}
+
+### 【对账-4】查看对账批次列表
+GET {{baseUrl}}/api/recon/batches
+
+### 【对账-5】查看差异明细
+GET {{baseUrl}}/api/recon/diffs?batchNo={{batchNo}}
+
+### ============================================================
+### 第 8 步：差错处理
+### （diffId 请先看对账-5 的返回，下面示例按当前数据填的 3 / 4）
+### ============================================================
+
+### 【处理-1】对「渠道有本地无」的差异补单（已执行过，如需重试把 diffId 换成对应的 CHANNEL_ONLY 记录）
+POST {{baseUrl}}/api/recon/diffs/{{diffId}}/handle
+Content-Type: application/json
+
+{
+  "handleType": "SUPPLEMENT",
+  "remark": "渠道账单确认已收款，以渠道为准补单"
+}
+
+### 【处理-2】对「金额不一致」的差异挂账
+POST {{baseUrl}}/api/recon/diffs/{{diffId}}/handle
+Content-Type: application/json
+
+{
+  "handleType": "WRITE_OFF",
+  "remark": "金额差异待与渠道人工核对，暂挂账"
+}
+
+### 【处理-3】重复处理同一条差异（应被拒绝）
+POST {{baseUrl}}/api/recon/diffs/{{diffId}}/handle
+Content-Type: application/json
+
+{
+  "handleType": "IGNORE",
+  "remark": "重复处理测试"
+}
+
+### 【处理-4】查看处理后的差异状态
+GET {{baseUrl}}/api/recon/diffs?batchNo={{batchNo}}
+
+### 【处理-5】重新对账，验证补单后差异是否消失
+POST {{baseUrl}}/api/recon/run?channel=MOCK_ALIPAY&force=true
+
+### ============================================================
+### 第 9 步：本地消息表（支付成功 → 异步通知业务方）
+### ============================================================
+
+### 【消息-1】创建一笔新支付单
+POST {{baseUrl}}/api/pay/orders
+Content-Type: application/json
+
+{
+  "appId": "APP_DEMO",
+  "bizOrderNo": "BIZ-F-001",
+  "amount": 50000,
+  "channel": "MOCK_ALIPAY"
+}
+
+> {%
+    client.global.set("payNoF", response.body.data.payNo);
+%}
+
+### 【消息-2】发起支付
+POST {{baseUrl}}/api/pay/orders/{{payNoF}}/pay
+
+> {%
+    client.global.set("tradeNoF", response.body.data.channelTradeNo);
+%}
+
+### 【消息-3】模拟支付成功（触发「状态变更 + 记账 + 消息落库」同一事务）
+POST {{baseUrl}}/mock-channel/trades/{{tradeNoF}}/pay?simulate=NORMAL
+
+### 【消息-4】查看本地消息表（等 5 秒后执行，status 应为 1 已发送）
+GET {{baseUrl}}/api/messages
+
+### 【消息-5】手动触发一轮投递（返回本轮发送条数，通常为 0）
+POST {{baseUrl}}/api/messages/dispatch

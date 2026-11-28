@@ -1,0 +1,30 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: pay-recon
+  profiles:
+    active: local
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    db-config:
+      id-type: auto
+
+pay:
+  # 支付单有效期（分钟）
+  order-expire-minutes: 15
+  # PAYING 超过多少秒纳入补偿扫描
+  compensate-delay-seconds: 30
+  # 每轮补偿最多处理多少单
+  compensate-batch-size: 50
+  # 补偿任务执行间隔（毫秒）
+  compensate-interval-ms: 30000
